@@ -17,6 +17,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 import android.webkit.MimeTypeMap;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private EditText link;
@@ -47,7 +48,7 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         getWindow().setStatusBarColor(Color.rgb(19,45,61));
         getWindow().setNavigationBarColor(Color.rgb(19,45,61));
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(24),dp(40),dp(24),dp(32));
         root.setBackgroundColor(dark ? Color.rgb(20,26,33) : Color.rgb(245,248,250)); scroll.addView(root);
@@ -139,7 +140,7 @@ public class MainActivity extends Activity {
                 if (active != this || isDestroyed() || isCancelled()) return;
                 progress.setIndeterminate(pct < 0);
                 if (pct >= 0) progress.setProgress(pct);
-                status.setText(pct < 0 ? "Downloading…" : "Downloading · " + pct + "%");
+                status.setText(pct < 0 ? "Downloading…" : pct == 92 ? "Combining audio and video…" : pct >= 95 ? "Saving to Movies…" : "Downloading · " + pct + "%");
             });
         }
         void check() throws IOException { if (isCancelled()) throw new IOException("Cancelled"); }
@@ -149,15 +150,24 @@ public class MainActivity extends Activity {
         try {
             dir = java.nio.file.Files.createTempDirectory(getCacheDir().toPath(),"ytdown-").toFile();
             if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
-            String path = Python.getInstance().getModule("downloader").callAttr("download",url,height,dir.getAbsolutePath(),job,rate).toJava(String.class);
+            String json = Python.getInstance().getModule("downloader").callAttr("download",url,height,dir.getAbsolutePath(),job,rate).toJava(String.class);
             job.check();
-            File file = new File(path).getCanonicalFile();
-            if (!dir.getCanonicalFile().equals(file.getParentFile())) throw new IOException("Invalid output path");
+            JSONObject plan = new JSONObject(json);
+            File file = checkedFile(dir,plan.getString("video"));
+            if (plan.has("audio")) {
+                File audio = checkedFile(dir,plan.getString("audio"));
+                File output = checkedFile(dir,new File(dir,plan.getString("name")).getPath());
+                if (output.exists()) throw new IOException("Output already exists");
+                job.progress(92);
+                VideoMuxer.merge(file,audio,output,job::check);
+                job.check();
+                file = output;
+            }
             saved = saveVideo(file,job);
             message = "Saved to Movies";
         } catch (Exception e) {
             String detail = e.getMessage();
-            message = job.isCancelled() ? "Cancelled" : "Download failed: " + (detail == null ? e.getClass().getSimpleName() : detail);
+            message = job.isCancelled() ? "Cancelled" : detail != null && detail.contains("Requested format is not available") ? "No compatible video stream was returned by the source. Try another authorized video." : "Download failed: " + (detail == null ? e.getClass().getSimpleName() : detail);
         } finally { if (dir != null) clean(dir); }
         Uri result = saved; String finalMessage = message;
         runOnUiThread(() -> {
@@ -166,6 +176,11 @@ public class MainActivity extends Activity {
             progress.setIndeterminate(false); progress.setProgress(result != null ? 100 : 0); status.setText(finalMessage);
             if (result != null) { lastFile = result; open.setEnabled(true); }
         });
+    }
+    private File checkedFile(File dir, String path) throws IOException {
+        File file = new File(path).getCanonicalFile();
+        if (!dir.getCanonicalFile().equals(file.getParentFile())) throw new IOException("Invalid output path");
+        return file;
     }
     private Uri saveVideo(File file, Job job) throws IOException {
         ContentValues values = new ContentValues();
