@@ -21,6 +21,10 @@ import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private EditText link;
+    private LinearLayout videoPanel;
+    private SpotifyPanel spotifyPanel;
+    private Button videoTab, spotifyTab;
+    private boolean showingSpotify;
     private Spinner quality, speed;
     private Switch darkSwitch;
     private boolean dark;
@@ -53,7 +57,7 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL); root.setPadding(dp(24),dp(40),dp(24),dp(32));
         root.setBackgroundColor(dark ? Color.rgb(20,26,33) : Color.rgb(245,248,250)); scroll.addView(root);
         TextView title = text("Ytdown", 32); title.setTypeface(null, android.graphics.Typeface.BOLD); root.addView(title);
-        TextView subtitle = text("Save videos you have permission to download.", 16);
+        TextView subtitle = text("Videos, Spotify links and your audio library.", 16);
         subtitle.setPadding(0,dp(8),0,dp(24)); root.addView(subtitle);
         darkSwitch = new Switch(this); darkSwitch.setText("Dark mode"); darkSwitch.setChecked(dark); root.addView(darkSwitch);
         darkSwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -61,28 +65,40 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean("dark",checked).apply();
             recreate();
         });
-        root.addView(text("Video link", 16));
+        LinearLayout tabs = new LinearLayout(this);
+        videoTab = new Button(this); videoTab.setText("YouTube");
+        spotifyTab = new Button(this); spotifyTab.setText("Spotify & audio");
+        tabs.addView(videoTab,new LinearLayout.LayoutParams(0,dp(56),1));
+        tabs.addView(spotifyTab,new LinearLayout.LayoutParams(0,dp(56),1));
+        root.addView(tabs);
+        videoPanel = new LinearLayout(this); videoPanel.setOrientation(LinearLayout.VERTICAL);
+        root.addView(videoPanel);
+        spotifyPanel = new SpotifyPanel(this,prefs,dark);
+        root.addView(spotifyPanel);
+        videoTab.setOnClickListener(v -> showSpotify(false));
+        spotifyTab.setOnClickListener(v -> showSpotify(true));
+        videoPanel.addView(text("Video link", 16));
         link = new EditText(this); link.setHint("Paste an HTTPS link"); link.setSingleLine(true);
         link.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        root.addView(link);
-        root.addView(text("Preferred quality", 16));
+        videoPanel.addView(link);
+        videoPanel.addView(text("Preferred quality", 16));
         quality = new Spinner(this);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Auto · Best available","360p","480p","720p","1080p","2160p"});
-        quality.setAdapter(adapter); quality.setSelection(selection("quality",heights.length)); root.addView(quality);
-        TextView fallback = text("If the preferred quality is unavailable, use the best available.", 13); root.addView(fallback);
-        root.addView(text("Download speed limit", 16));
+        quality.setAdapter(adapter); quality.setSelection(selection("quality",heights.length)); videoPanel.addView(quality);
+        TextView fallback = text("If the preferred quality is unavailable, use the best available.", 13); videoPanel.addView(fallback);
+        videoPanel.addView(text("Download speed limit", 16));
         speed = new Spinner(this);
         speed.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Unlimited","256 KiB/s","512 KiB/s","1 MiB/s","2 MiB/s","5 MiB/s","10 MiB/s"}));
-        speed.setSelection(selection("speed",limits.length)); root.addView(speed);
+        speed.setSelection(selection("speed",limits.length)); videoPanel.addView(speed);
         authorized = new CheckBox(this); authorized.setText("I own this video or have permission to download it.");
-        root.addView(authorized);
-        start = new Button(this); start.setText("Download"); root.addView(start);
-        cancel = new Button(this); cancel.setText("Cancel"); cancel.setEnabled(false); root.addView(cancel);
-        progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal); progress.setMax(100); root.addView(progress);
-        status = text("Ready · Saves to Movies", 15); status.setPadding(0,dp(12),0,dp(12)); root.addView(status);
-        open = new Button(this); open.setText("Open saved video"); open.setEnabled(false); root.addView(open);
+        videoPanel.addView(authorized);
+        start = new Button(this); start.setText("Download"); videoPanel.addView(start);
+        cancel = new Button(this); cancel.setText("Cancel"); cancel.setEnabled(false); videoPanel.addView(cancel);
+        progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal); progress.setMax(100); videoPanel.addView(progress);
+        status = text("Ready · Saves to Movies", 15); status.setPadding(0,dp(12),0,dp(12)); videoPanel.addView(status);
+        open = new Button(this); open.setText("Open saved video"); open.setEnabled(false); videoPanel.addView(open);
         setContentView(scroll);
         start.setOnClickListener(v -> begin());
         cancel.setOnClickListener(v -> { Job j = active; if (j != null) { j.cancelled.set(true); status.setText("Cancelling…"); cancel.setEnabled(false); } });
@@ -91,9 +107,11 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(lastFile, getContentResolver().getType(lastFile)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); }
             catch (ActivityNotFoundException e) { status.setText("No video player installed. Find the file in Movies."); }
         });
+        showSpotify(saved != null ? saved.getBoolean("spotifyTab") : prefs.getBoolean("spotifyTab",false));
         if (saved == null) acceptShare(getIntent());
         else {
             link.setText(saved.getString("link", ""));
+            spotifyPanel.restoreInput(saved.getString("spotifyInput", ""));
             authorized.setChecked(saved.getBoolean("authorized"));
             status.setText(saved.getString("status", "Ready · Saves to Movies"));
             String previous = saved.getString("lastFile");
@@ -103,6 +121,8 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString("link", link.getText().toString());
+        out.putBoolean("spotifyTab",showingSpotify);
+        out.putString("spotifyInput",spotifyPanel.inputText());
         out.putBoolean("authorized", authorized.isChecked());
         out.putString("status", active == null ? status.getText().toString() : "Previous download interrupted");
         if (lastFile != null) out.putString("lastFile", lastFile.toString());
@@ -112,17 +132,40 @@ public class MainActivity extends Activity {
         if (prefs != null && quality != null && speed != null)
             prefs.edit().putInt("quality",quality.getSelectedItemPosition()).putInt("speed",speed.getSelectedItemPosition()).apply();
     }
+    private void showSpotify(boolean show) {
+        showingSpotify = show;
+        videoPanel.setVisibility(show ? View.GONE : View.VISIBLE);
+        spotifyPanel.setVisibility(show ? View.VISIBLE : View.GONE);
+        videoTab.setEnabled(show); spotifyTab.setEnabled(!show);
+        prefs.edit().putBoolean("spotifyTab",show).apply();
+        if (!show) spotifyPanel.stopPlayback();
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if (requestCode == SpotifyPanel.PICK_AUDIO && resultCode == RESULT_OK && data != null) {
+            showSpotify(true); spotifyPanel.importAudio(data);
+        }
+    }
+    @Override protected void onStop() {
+        if (spotifyPanel != null) spotifyPanel.stopPlayback();
+        super.onStop();
+    }
     @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); acceptShare(intent); }
     private void acceptShare(Intent intent) {
-        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction()) || active != null) return;
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
         String shared = intent.getStringExtra(Intent.EXTRA_TEXT);
         if (shared == null) return;
+        String spotify = SpotifyLinks.extract(shared);
+        if (spotify != null) { showSpotify(true); spotifyPanel.receiveLink(spotify); return; }
+        if (active != null) return;
         java.util.regex.Matcher match = Pattern.compile("https://[^\\s<>]+").matcher(shared);
-        if (match.find()) { link.setText(match.group()); authorized.setChecked(false); status.setText("Shared link received. Confirm permission to continue."); }
+        if (match.find()) { showSpotify(false); link.setText(match.group()); authorized.setChecked(false); status.setText("Shared link received. Confirm permission to continue."); }
     }
     private void begin() {
         if (active != null) return;
         String url = link.getText().toString().trim();
+        String spotify = SpotifyLinks.extract(url);
+        if (spotify != null) { showSpotify(true); spotifyPanel.receiveLink(spotify); return; }
         if (!url.startsWith("https://")) { link.setError("Enter an HTTPS video link"); return; }
         if (!authorized.isChecked()) { status.setText("Confirm you have permission first."); return; }
         Job job = new Job(); active = job;
@@ -208,5 +251,5 @@ public class MainActivity extends Activity {
         } catch (Exception e) { resolver.delete(uri,null,null); throw new IOException("Saving failed: "+e.getMessage(),e); }
     }
     private void clean(File file) { File[] children=file.listFiles(); if(children!=null) for(File child:children) clean(child); file.delete(); }
-    @Override protected void onDestroy() { Job j=active; if(j!=null) j.cancelled.set(true); worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { Job j=active; if(j!=null) j.cancelled.set(true); worker.shutdown(); if (spotifyPanel != null) spotifyPanel.stopPlayback(); super.onDestroy(); }
 }

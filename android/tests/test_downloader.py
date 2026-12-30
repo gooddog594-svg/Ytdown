@@ -77,3 +77,8 @@ class DownloaderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {'yt_dlp':fake}):
             with self.assertRaises(RuntimeError): download('https://example.org/video',0,tmp,callback)
             fake.YoutubeDL.assert_not_called()
+
+    def test_spotify_links_not_downloadable(self):
+        for url in ('https://open.spotify.com/track/test', 'https://spotify.link/test', 'https://spoti.fi/test'):
+            with self.assertRaisesRegex(ValueError, 'Spotify tab'):
+                validate_url(url)

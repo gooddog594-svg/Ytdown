@@ -13,6 +13,9 @@ def validate_url(value):
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username
             or parsed.password or any(c.isspace() for c in value) or port not in (None, 443)):
         raise ValueError("Enter a valid HTTPS video link")
+    host = parsed.hostname.lower().rstrip('.')
+    if host in ('spotify.com', 'spotify.link', 'spoti.fi') or host.endswith(('.spotify.com', '.spotify.link', '.spoti.fi')):
+        raise ValueError('Open Spotify links in the Spotify tab; audio extraction is not supported')
     return value
 
 def rate_options(bytes_per_second):

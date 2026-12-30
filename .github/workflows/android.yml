@@ -21,6 +21,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - name: Test Spotify link handling
+        run: |
+          mkdir -p /tmp/ytdown-java-tests
+          javac -d /tmp/ytdown-java-tests android/app/src/main/java/io/github/ytdown/SpotifyLinks.java android/tests/java/SpotifyLinksTest.java
+          java -cp /tmp/ytdown-java-tests io.github.ytdown.SpotifyLinksTest
       - run: python -m unittest discover -s android/tests
       - run: python -m unittest discover -s .
       - uses: android-actions/setup-android@v3

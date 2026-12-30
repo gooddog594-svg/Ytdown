@@ -7,3 +7,7 @@ Auto selects the best compatible stream, including separate AVC MP4 video and AA
 GitHub Actions builds a debug-signed APK and publishes a preview release after a successful build. Debug signatures are not suitable for production distribution and may change between runs. Tests are offline; actual Android devices and downloads require separate validation.
 
 Local build: JDK 17, Gradle 8.9, Python 3.11, Android SDK 35, and internet access to dependency repositories. Run `gradle -p android :app:assembleDebug` from the repository root.
+
+## Spotify and local audio
+
+Share a direct Spotify track, album or playlist link to Ytdown, or paste it on the Spotify tab. Open it in the official Spotify app (or the browser if unavailable), or save/remove it from a private on-device link library. No Spotify authentication, audio extraction, Premium bypass, or Spotify downloads are implemented. For your own audio files, use Android's document picker, keep read access, and play/pause/stop them in the local audio library. Removing an entry never deletes the original file. Playback stops when leaving the activity or switching to the YouTube tab. Dark mode applies across both tabs.
