@@ -1,7 +1,6 @@
 """Foreground downloader for authorized public video files. No credentials or DRM handling."""
 from pathlib import Path
 from urllib.parse import urlsplit
-import re
 
 def validate_url(value):
     value = value.strip()
@@ -16,12 +15,18 @@ def validate_url(value):
     return value
 
 def format_for(height):
-    if height not in (360, 480, 720, 1080, 2160):
+    if height not in (0, 360, 480, 720, 1080, 2160):
         raise ValueError("Invalid quality")
     # Only pre-muxed streams: no native FFmpeg dependency.
-    return f"best[height<={height}][vcodec!=none][acodec!=none]/best[height<=?{height}][vcodec!=none][acodec!=none]"
+    best = "best[vcodec!=none][acodec!=none]"
+    return best if height == 0 else f"{best}[height={height}]/{best}"
 
-def download(url, height, directory, callback):
+def rate_options(bytes_per_second):
+    if not isinstance(bytes_per_second, int) or not 0 <= bytes_per_second <= 10 * 1024 * 1024:
+        raise ValueError("Invalid speed limit")
+    return {"ratelimit": bytes_per_second, "concurrent_fragment_downloads": 1} if bytes_per_second else {}
+
+def download(url, height, directory, callback, bytes_per_second=0):
     import yt_dlp
     url = validate_url(url)
     root = Path(directory).resolve()
@@ -45,6 +50,7 @@ def download(url, height, directory, callback):
         'progress_hooks': [progress], 'quiet': True, 'no_warnings': True,
         'hls_prefer_native': True,
     }
+    opts.update(rate_options(bytes_per_second))
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
         check_cancel()
